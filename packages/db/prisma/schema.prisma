@@ -1,0 +1,326 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+// ============================================
+// SYSTEM TABLES (no tenant_id)
+// ============================================
+
+model Tenant {
+  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                 String    @db.VarChar(255)
+  slug                 String    @unique @db.VarChar(63)
+  customDomain         String?   @unique @map("custom_domain") @db.VarChar(255)
+  status               String    @default("active") @db.VarChar(20)
+  subscriptionTier     String    @default("basic") @map("subscription_tier") @db.VarChar(20)
+  stripeCustomerId     String?   @unique @map("stripe_customer_id") @db.VarChar(255)
+  stripeSubscriptionId String?   @unique @map("stripe_subscription_id") @db.VarChar(255)
+  settings             Json      @default("{}")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt            DateTime? @map("deleted_at") @db.Timestamptz
+
+  // Relations
+  userTenants     UserTenant[]
+  businessProfile BusinessProfile?
+  menuTemplates   MenuTemplate[]
+  categories      Category[]
+  products        Product[]
+  productVariants ProductVariant[]
+  qrCodes         QrCode[]
+  qrScans         QrScan[]
+  scanDailyStats  QrScanDailyStat[]
+  assets          Asset[]
+
+  @@index([status])
+  @@map("tenants")
+}
+
+model User {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email           String    @unique @db.VarChar(255)
+  passwordHash    String    @map("password_hash") @db.VarChar(255)
+  role            String    @default("owner") @db.VarChar(20)
+  firstName       String?   @map("first_name") @db.VarChar(100)
+  lastName        String?   @map("last_name") @db.VarChar(100)
+  isEmailVerified Boolean   @default(false) @map("is_email_verified")
+  lastLoginAt     DateTime? @map("last_login_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz
+
+  // Relations
+  userTenants   UserTenant[]
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+model UserTenant {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  role      String   @default("owner") @db.VarChar(20)
+  isPrimary Boolean  @default(false) @map("is_primary")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  // Relations
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tenantId])
+  @@index([userId])
+  @@index([tenantId])
+  @@map("user_tenants")
+}
+
+model SubscriptionPlan {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String   @db.VarChar(50)
+  slug          String   @unique @db.VarChar(50)
+  stripePriceId String?  @map("stripe_price_id") @db.VarChar(255)
+  priceMonthly  Decimal  @map("price_monthly") @db.Decimal(10, 2)
+  priceYearly   Decimal? @map("price_yearly") @db.Decimal(10, 2)
+  maxProducts   Int      @default(50) @map("max_products")
+  maxCategories Int      @default(10) @map("max_categories")
+  maxQrCodes    Int      @default(5) @map("max_qr_codes")
+  maxScansMonth Int      @default(1000) @map("max_scans_month")
+  features      Json     @default("[]")
+  isActive      Boolean  @default(true) @map("is_active")
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("subscription_plans")
+}
+
+model RefreshToken {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash") @db.VarChar(255)
+  familyId   String    @map("family_id") @db.VarChar(255)
+  deviceInfo Json?     @map("device_info")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+// ============================================
+// TENANT-SCOPED TABLES (all have tenant_id + RLS)
+// ============================================
+
+model BusinessProfile {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String   @unique @map("tenant_id") @db.Uuid
+  businessName   String   @map("business_name") @db.VarChar(255)
+  description    String?  @db.Text
+  logoUrl        String?  @map("logo_url") @db.VarChar(500)
+  coverImageUrl  String?  @map("cover_image_url") @db.VarChar(500)
+  phone          String?  @db.VarChar(20)
+  email          String?  @db.VarChar(255)
+  website        String?  @db.VarChar(500)
+  address        Json?
+  operatingHours Json?    @map("operating_hours")
+  socialLinks    Json?    @map("social_links")
+  currency       String   @default("TRY") @db.VarChar(3)
+  defaultLocale  String   @default("tr") @map("default_locale") @db.VarChar(10)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  // Relations
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("business_profiles")
+}
+
+model MenuTemplate {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String?  @map("tenant_id") @db.Uuid
+  name          String   @db.VarChar(100)
+  slug          String   @db.VarChar(100)
+  schemaVersion Int      @default(1) @map("schema_version")
+  config        Json
+  thumbnailUrl  String?  @map("thumbnail_url") @db.VarChar(500)
+  isSystem      Boolean  @default(false) @map("is_system")
+  isActive      Boolean  @default(false) @map("is_active")
+  minPlan       String   @default("basic") @map("min_plan") @db.VarChar(20)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  // Relations
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("menu_templates")
+}
+
+model Category {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  name        Json
+  description Json?
+  imageUrl    String?   @map("image_url") @db.VarChar(500)
+  sortOrder   Int       @default(0) @map("sort_order")
+  isVisible   Boolean   @default(true) @map("is_visible")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz
+
+  // Relations
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@index([tenantId, sortOrder])
+  @@map("categories")
+}
+
+model Product {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  categoryId      String    @map("category_id") @db.Uuid
+  name            Json
+  description     Json?
+  price           Decimal   @db.Decimal(10, 2)
+  comparePrice    Decimal?  @map("compare_price") @db.Decimal(10, 2)
+  imageUrl        String?   @map("image_url") @db.VarChar(500)
+  thumbnailUrl    String?   @map("thumbnail_url") @db.VarChar(500)
+  isFeatured      Boolean   @default(false) @map("is_featured")
+  isAvailable     Boolean   @default(true) @map("is_available")
+  allergens       Json?
+  nutritionalInfo Json?     @map("nutritional_info")
+  tags            String[]
+  sortOrder       Int       @default(0) @map("sort_order")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz
+
+  // Relations
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category Category         @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  variants ProductVariant[]
+
+  @@index([tenantId, categoryId])
+  @@map("products")
+}
+
+model ProductVariant {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  productId     String   @map("product_id") @db.Uuid
+  name          Json
+  priceModifier Decimal  @default(0) @map("price_modifier") @db.Decimal(10, 2)
+  isAvailable   Boolean  @default(true) @map("is_available")
+  sortOrder     Int      @default(0) @map("sort_order")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  // Relations
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, productId])
+  @@map("product_variants")
+}
+
+model QrCode {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  code          String    @unique @db.VarChar(20)
+  label         String?   @db.VarChar(100)
+  tableNumber   String?   @map("table_number") @db.VarChar(20)
+  location      String?   @db.VarChar(100)
+  styleConfig   Json?     @map("style_config")
+  isActive      Boolean   @default(true) @map("is_active")
+  totalScans    Int       @default(0) @map("total_scans")
+  lastScannedAt DateTime? @map("last_scanned_at") @db.Timestamptz
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz
+
+  // Relations
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  scans      QrScan[]
+  dailyStats QrScanDailyStat[]
+
+  @@index([tenantId])
+  @@map("qr_codes")
+}
+
+model QrScan {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  qrCodeId    String   @map("qr_code_id") @db.Uuid
+  scannedAt   DateTime @default(now()) @map("scanned_at") @db.Timestamptz
+  ipHash      String?  @map("ip_hash") @db.VarChar(64)
+  userAgent   String?  @map("user_agent") @db.VarChar(500)
+  deviceType  String?  @map("device_type") @db.VarChar(20)
+  os          String?  @db.VarChar(50)
+  browser     String?  @db.VarChar(50)
+  referrer    String?  @db.VarChar(500)
+  country     String?  @db.VarChar(2)
+  city        String?  @db.VarChar(100)
+  tableNumber String?  @map("table_number") @db.VarChar(20)
+  sessionId   String?  @map("session_id") @db.VarChar(64)
+
+  // Relations
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  qrCode QrCode @relation(fields: [qrCodeId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, scannedAt(sort: Desc)])
+  @@index([qrCodeId, scannedAt(sort: Desc)])
+  @@map("qr_scans")
+}
+
+model QrScanDailyStat {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  qrCodeId      String   @map("qr_code_id") @db.Uuid
+  date          DateTime @db.Date
+  hour          Int?     @db.SmallInt
+  scanCount     Int      @default(0) @map("scan_count")
+  uniqueDevices Int      @default(0) @map("unique_devices")
+  mobileCount   Int      @default(0) @map("mobile_count")
+  tabletCount   Int      @default(0) @map("tablet_count")
+  desktopCount  Int      @default(0) @map("desktop_count")
+
+  // Relations
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  qrCode QrCode @relation(fields: [qrCodeId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, qrCodeId, date, hour])
+  @@index([tenantId, date(sort: Desc)])
+  @@map("qr_scan_daily_stats")
+}
+
+model Asset {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  filename      String   @db.VarChar(255)
+  originalName  String   @map("original_name") @db.VarChar(255)
+  mimeType      String   @map("mime_type") @db.VarChar(100)
+  sizeBytes     BigInt   @map("size_bytes")
+  storagePath   String   @map("storage_path") @db.VarChar(500)
+  thumbnailPath String?  @map("thumbnail_path") @db.VarChar(500)
+  width         Int?
+  height        Int?
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  // Relations
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("assets")
+}
