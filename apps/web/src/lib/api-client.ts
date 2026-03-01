@@ -1,4 +1,4 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
 interface RequestOptions extends RequestInit {
   params?: Record<string, string>;
@@ -6,6 +6,7 @@ interface RequestOptions extends RequestInit {
 
 class ApiClient {
   private baseUrl: string;
+  private refreshPromise: Promise<string | null> | null = null;
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
@@ -16,7 +17,38 @@ class ApiClient {
     return localStorage.getItem('accessToken');
   }
 
-  private async request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
+  private async tryRefreshToken(): Promise<string | null> {
+    // Deduplicate concurrent refresh calls
+    if (this.refreshPromise) return this.refreshPromise;
+
+    this.refreshPromise = (async () => {
+      const refreshToken = typeof window !== 'undefined' ? localStorage.getItem('refreshToken') : null;
+      if (!refreshToken) return null;
+
+      try {
+        const res = await fetch(`${this.baseUrl}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        localStorage.setItem('accessToken', data.accessToken);
+        localStorage.setItem('refreshToken', data.refreshToken);
+        return data.accessToken as string;
+      } catch {
+        return null;
+      }
+    })();
+
+    try {
+      return await this.refreshPromise;
+    } finally {
+      this.refreshPromise = null;
+    }
+  }
+
+  private async request<T>(endpoint: string, options: RequestOptions = {}, isRetry = false): Promise<T> {
     const { params, ...fetchOptions } = options;
 
     let url = `${this.baseUrl}${endpoint}`;
@@ -39,6 +71,19 @@ class ApiClient {
       ...fetchOptions,
       headers,
     });
+
+    if (response.status === 401 && !isRetry && !endpoint.startsWith('/auth/')) {
+      const newToken = await this.tryRefreshToken();
+      if (newToken) {
+        return this.request<T>(endpoint, options, true);
+      }
+      // Refresh failed - clear tokens and redirect to login
+      localStorage.removeItem('accessToken');
+      localStorage.removeItem('refreshToken');
+      if (typeof window !== 'undefined') {
+        window.location.href = '/login';
+      }
+    }
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({ message: 'Bir hata olustu' }));
@@ -79,6 +124,42 @@ class ApiClient {
 
   delete<T>(endpoint: string, options?: RequestOptions): Promise<T> {
     return this.request<T>(endpoint, { ...options, method: 'DELETE' });
+  }
+
+  async uploadFile<T>(endpoint: string, file: File, fieldName = 'file', isRetry = false): Promise<T> {
+    const formData = new FormData();
+    formData.append(fieldName, file);
+
+    const token = this.getToken();
+    const headers: Record<string, string> = {};
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const response = await fetch(`${this.baseUrl}${endpoint}`, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+
+    if (response.status === 401 && !isRetry) {
+      const newToken = await this.tryRefreshToken();
+      if (newToken) {
+        return this.uploadFile<T>(endpoint, file, fieldName, true);
+      }
+      localStorage.removeItem('accessToken');
+      localStorage.removeItem('refreshToken');
+      if (typeof window !== 'undefined') {
+        window.location.href = '/login';
+      }
+    }
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ message: 'Yukleme hatasi' }));
+      throw new ApiError(response.status, error.message, error.errors);
+    }
+
+    return response.json();
   }
 }
 

@@ -1,12 +1,21 @@
 import { PrismaClient } from '@prisma/client';
-import * as bcrypt from 'bcrypt';
+import {
+  createBusiness,
+  kafeIstanbul,
+  anadoluSofrasi,
+  pizzaRoma,
+  geceBahcesi,
+  tatliDukkan,
+} from './seed-data';
 
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log('Seeding database...');
+  console.log('Seeding database...\n');
 
-  // 1. Create subscription plans
+  // ================================================
+  // 1. Subscription Plans
+  // ================================================
   const plans = await Promise.all([
     prisma.subscriptionPlan.upsert({
       where: { slug: 'basic' },
@@ -57,11 +66,12 @@ async function main() {
       },
     }),
   ]);
+  console.log(`[Plans] ${plans.length} subscription plans created`);
 
-  console.log(`Created ${plans.length} subscription plans`);
-
-  // 2. Create super admin user
-  const passwordHash = await bcrypt.hash('admin123456', 12);
+  // ================================================
+  // 2. Super Admin
+  // ================================================
+  const passwordHash = '$2b$12$8NGia0mKXyqsdXistwMihOh.btD2EDpt3.AezQZ06hWOkTtZKcLkK';
   const adminUser = await prisma.user.upsert({
     where: { email: 'admin@qrmenu.com' },
     update: {},
@@ -74,13 +84,14 @@ async function main() {
       isEmailVerified: true,
     },
   });
+  console.log(`[Admin] Super admin: ${adminUser.email}`);
 
-  console.log(`Created super admin: ${adminUser.email}`);
-
-  // 3. Create system templates
+  // ================================================
+  // 3. System Templates
+  // ================================================
   const classicConfig = {
     layout: 'classic',
-    header: { showLogo: true, logoPosition: 'center', showBusinessName: true, showDescription: true, coverImage: { enabled: false, height: '200px', overlay: 0.3 } },
+    header: { showLogo: true, logoPosition: 'center', showBusinessName: true, showDescription: true, coverImage: { enabled: true, height: '240px', overlay: 0.4 } },
     colors: { primary: '#E63946', secondary: '#457B9D', background: '#FFFFFF', surface: '#F8F9FA', text: '#1D3557', textSecondary: '#6C757D', accent: '#F4A261', headerBackground: '#1D3557', headerText: '#FFFFFF' },
     typography: { fontFamily: 'Inter', headingFont: 'Playfair Display', baseFontSize: '16px', headingWeight: '700' },
     categories: { layout: 'horizontal-scroll', showImages: true, showCounts: false },
@@ -92,6 +103,7 @@ async function main() {
   const modernConfig = {
     ...classicConfig,
     layout: 'modern',
+    header: { ...classicConfig.header, logoPosition: 'left', coverImage: { enabled: false, height: '200px', overlay: 0.3 } },
     colors: { ...classicConfig.colors, primary: '#6C63FF', secondary: '#2D2B55', background: '#FAFAFA', surface: '#FFFFFF', text: '#2D2B55', headerBackground: '#2D2B55', headerText: '#FFFFFF' },
     typography: { fontFamily: 'Poppins', headingFont: 'Poppins', baseFontSize: '15px', headingWeight: '600' },
     categories: { layout: 'tabs', showImages: false, showCounts: true },
@@ -101,6 +113,7 @@ async function main() {
   const minimalConfig = {
     ...classicConfig,
     layout: 'minimal',
+    header: { ...classicConfig.header, showLogo: false, logoPosition: 'left', showDescription: false, coverImage: { enabled: false, height: '0', overlay: 0 } },
     colors: { ...classicConfig.colors, primary: '#000000', secondary: '#666666', background: '#FFFFFF', surface: '#F5F5F5', text: '#000000', textSecondary: '#999999', headerBackground: '#FFFFFF', headerText: '#000000' },
     typography: { fontFamily: 'DM Sans', headingFont: 'DM Sans', baseFontSize: '14px', headingWeight: '500' },
     categories: { layout: 'vertical-list', showImages: false, showCounts: false },
@@ -146,9 +159,19 @@ async function main() {
       },
     }),
   ]);
+  console.log(`[Templates] ${templates.length} system templates created\n`);
 
-  console.log(`Created ${templates.length} system templates`);
-  console.log('Seed completed successfully!');
+  // ================================================
+  // 4. Demo Businesses
+  // ================================================
+  console.log('[Businesses] Creating 5 demo businesses...');
+
+  const businesses = [kafeIstanbul, anadoluSofrasi, pizzaRoma, geceBahcesi, tatliDukkan];
+  for (const biz of businesses) {
+    await createBusiness(prisma, biz);
+  }
+
+  console.log('\n[Done] Seed completed successfully!');
 }
 
 main()

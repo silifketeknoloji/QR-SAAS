@@ -6,6 +6,7 @@ export interface AuthUser {
   role: string;
   firstName?: string;
   lastName?: string;
+  isEmailVerified?: boolean;
 }
 
 export interface AuthTenant {

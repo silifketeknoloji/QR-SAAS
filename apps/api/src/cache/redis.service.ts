@@ -1,72 +1,94 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import Redis from 'ioredis';
 
 @Injectable()
 export class RedisService implements OnModuleDestroy {
-  private readonly client: Redis;
+  private readonly client: Redis | null;
+  private readonly logger = new Logger(RedisService.name);
+  private readonly enabled: boolean;
 
   constructor() {
-    this.client = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
-      maxRetriesPerRequest: 3,
-      retryStrategy: (times) => Math.min(times * 50, 2000),
-    });
+    const redisUrl = process.env.REDIS_URL;
+    if (redisUrl) {
+      this.enabled = true;
+      this.client = new Redis(redisUrl, {
+        maxRetriesPerRequest: 3,
+        retryStrategy: (times) => Math.min(times * 50, 2000),
+        lazyConnect: true,
+      });
+      this.client.connect().catch((err) => {
+        this.logger.warn(`Redis connection failed: ${err.message}. Cache disabled.`);
+      });
+    } else {
+      this.enabled = false;
+      this.client = null;
+      this.logger.warn('REDIS_URL not set. Running without cache.');
+    }
   }
 
   async onModuleDestroy() {
-    await this.client.quit();
+    if (this.client) {
+      await this.client.quit();
+    }
   }
 
-  getClient(): Redis {
+  getClient(): Redis | null {
     return this.client;
   }
 
   async get(key: string): Promise<string | null> {
-    return this.client.get(key);
+    if (!this.client) return null;
+    try { return await this.client.get(key); } catch { return null; }
   }
 
   async set(key: string, value: string, ttlSeconds?: number): Promise<void> {
-    if (ttlSeconds) {
-      await this.client.setex(key, ttlSeconds, value);
-    } else {
-      await this.client.set(key, value);
-    }
+    if (!this.client) return;
+    try {
+      if (ttlSeconds) {
+        await this.client.setex(key, ttlSeconds, value);
+      } else {
+        await this.client.set(key, value);
+      }
+    } catch {}
   }
 
   async getJson<T>(key: string): Promise<T | null> {
-    const value = await this.client.get(key);
+    const value = await this.get(key);
     if (!value) return null;
-    return JSON.parse(value) as T;
+    try { return JSON.parse(value) as T; } catch { return null; }
   }
 
   async setJson<T>(key: string, value: T, ttlSeconds?: number): Promise<void> {
-    const serialized = JSON.stringify(value);
-    if (ttlSeconds) {
-      await this.client.setex(key, ttlSeconds, serialized);
-    } else {
-      await this.client.set(key, serialized);
-    }
+    await this.set(key, JSON.stringify(value), ttlSeconds);
   }
 
   async del(key: string): Promise<void> {
-    await this.client.del(key);
+    if (!this.client) return;
+    try { await this.client.del(key); } catch {}
   }
 
   async delPattern(pattern: string): Promise<void> {
-    const keys = await this.client.keys(pattern);
-    if (keys.length > 0) {
-      await this.client.del(...keys);
-    }
+    if (!this.client) return;
+    try {
+      const keys = await this.client.keys(pattern);
+      if (keys.length > 0) {
+        await this.client.del(...keys);
+      }
+    } catch {}
   }
 
   async exists(key: string): Promise<boolean> {
-    return (await this.client.exists(key)) === 1;
+    if (!this.client) return false;
+    try { return (await this.client.exists(key)) === 1; } catch { return false; }
   }
 
   async incr(key: string): Promise<number> {
-    return this.client.incr(key);
+    if (!this.client) return 0;
+    try { return await this.client.incr(key); } catch { return 0; }
   }
 
   async expire(key: string, ttlSeconds: number): Promise<void> {
-    await this.client.expire(key, ttlSeconds);
+    if (!this.client) return;
+    try { await this.client.expire(key, ttlSeconds); } catch {}
   }
 }

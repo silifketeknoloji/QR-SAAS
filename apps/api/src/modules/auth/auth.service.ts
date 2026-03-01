@@ -3,12 +3,14 @@ import {
   ConflictException,
   UnauthorizedException,
   BadRequestException,
+  NotFoundException,
   Logger,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../database/prisma.service';
 import { RedisService } from '../../cache/redis.service';
+import { MailService } from '../mail/mail.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { validateSlug } from '@qrmenu/utils';
@@ -17,6 +19,8 @@ import { JwtPayload } from '@qrmenu/shared-types';
 
 const BCRYPT_ROUNDS = 12;
 const REFRESH_TOKEN_EXPIRY_DAYS = 7;
+const PASSWORD_RESET_EXPIRY_HOURS = 1;
+const EMAIL_VERIFY_EXPIRY_HOURS = 24;
 
 @Injectable()
 export class AuthService {
@@ -26,6 +30,7 @@ export class AuthService {
     private prisma: PrismaService,
     private jwtService: JwtService,
     private redis: RedisService,
+    private mail: MailService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -347,5 +352,170 @@ export class AuthService {
     });
 
     return { accessToken, refreshToken: refreshTokenValue };
+  }
+
+  // ============================================
+  // Password Reset
+  // ============================================
+
+  async forgotPassword(email: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { email, deletedAt: null },
+    });
+
+    // Always return success to prevent email enumeration
+    if (!user) {
+      return { message: 'Eger bu email kayitliysa, sifre sifirlama linki gonderildi' };
+    }
+
+    // Invalidate previous tokens
+    await this.prisma.verificationToken.updateMany({
+      where: { userId: user.id, type: 'password_reset', usedAt: null },
+      data: { usedAt: new Date() },
+    });
+
+    // Create new token
+    const token = generateRandomCode(48);
+    const expiresAt = new Date();
+    expiresAt.setHours(expiresAt.getHours() + PASSWORD_RESET_EXPIRY_HOURS);
+
+    await this.prisma.verificationToken.create({
+      data: {
+        userId: user.id,
+        token,
+        type: 'password_reset',
+        expiresAt,
+      },
+    });
+
+    await this.mail.sendPasswordReset(email, token);
+    this.logger.log(`Password reset requested for: ${email}`);
+
+    return { message: 'Eger bu email kayitliysa, sifre sifirlama linki gonderildi' };
+  }
+
+  async resetPassword(token: string, newPassword: string) {
+    const verificationToken = await this.prisma.verificationToken.findUnique({
+      where: { token },
+      include: { user: true },
+    });
+
+    if (!verificationToken) {
+      throw new BadRequestException('Gecersiz veya suresi dolmus link');
+    }
+
+    if (verificationToken.type !== 'password_reset') {
+      throw new BadRequestException('Gecersiz token tipi');
+    }
+
+    if (verificationToken.usedAt) {
+      throw new BadRequestException('Bu link zaten kullanilmis');
+    }
+
+    if (verificationToken.expiresAt < new Date()) {
+      throw new BadRequestException('Bu linkin suresi dolmus');
+    }
+
+    // Update password and mark token as used
+    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: verificationToken.userId },
+        data: { passwordHash },
+      }),
+      this.prisma.verificationToken.update({
+        where: { id: verificationToken.id },
+        data: { usedAt: new Date() },
+      }),
+      // Revoke all refresh tokens for security
+      this.prisma.refreshToken.updateMany({
+        where: { userId: verificationToken.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+
+    this.logger.log(`Password reset completed for user: ${verificationToken.userId}`);
+
+    return { message: 'Sifreniz basariyla degistirildi' };
+  }
+
+  // ============================================
+  // Email Verification
+  // ============================================
+
+  async sendEmailVerification(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new NotFoundException('Kullanici bulunamadi');
+    }
+
+    if (user.isEmailVerified) {
+      return { message: 'Email zaten dogrulanmis' };
+    }
+
+    // Invalidate previous tokens
+    await this.prisma.verificationToken.updateMany({
+      where: { userId, type: 'email_verify', usedAt: null },
+      data: { usedAt: new Date() },
+    });
+
+    const token = generateRandomCode(48);
+    const expiresAt = new Date();
+    expiresAt.setHours(expiresAt.getHours() + EMAIL_VERIFY_EXPIRY_HOURS);
+
+    await this.prisma.verificationToken.create({
+      data: {
+        userId,
+        token,
+        type: 'email_verify',
+        expiresAt,
+      },
+    });
+
+    await this.mail.sendEmailVerification(user.email, token);
+    this.logger.log(`Email verification sent to: ${user.email}`);
+
+    return { message: 'Dogrulama emaili gonderildi' };
+  }
+
+  async verifyEmail(token: string) {
+    const verificationToken = await this.prisma.verificationToken.findUnique({
+      where: { token },
+    });
+
+    if (!verificationToken) {
+      throw new BadRequestException('Gecersiz veya suresi dolmus link');
+    }
+
+    if (verificationToken.type !== 'email_verify') {
+      throw new BadRequestException('Gecersiz token tipi');
+    }
+
+    if (verificationToken.usedAt) {
+      throw new BadRequestException('Bu link zaten kullanilmis');
+    }
+
+    if (verificationToken.expiresAt < new Date()) {
+      throw new BadRequestException('Bu linkin suresi dolmus');
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: verificationToken.userId },
+        data: { isEmailVerified: true },
+      }),
+      this.prisma.verificationToken.update({
+        where: { id: verificationToken.id },
+        data: { usedAt: new Date() },
+      }),
+    ]);
+
+    this.logger.log(`Email verified for user: ${verificationToken.userId}`);
+
+    return { message: 'Email adresiniz basariyla dogrulandi' };
   }
 }

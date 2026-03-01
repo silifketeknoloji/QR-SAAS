@@ -7,6 +7,16 @@ function extractSubdomain(hostname: string): string | null {
   // Remove port
   const host = hostname.split(':')[0] || '';
 
+  // Skip IP addresses (e.g., 127.0.0.1, 192.168.1.1)
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    return null;
+  }
+
+  // Skip plain localhost
+  if (host === 'localhost') {
+    return null;
+  }
+
   // Local development: handle *.localhost patterns
   if (host.endsWith('.localhost') || host.endsWith('.local')) {
     const parts = host.split('.');

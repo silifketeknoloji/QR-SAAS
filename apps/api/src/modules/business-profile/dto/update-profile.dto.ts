@@ -1,4 +1,5 @@
-import { IsString, IsOptional, MaxLength, IsObject, IsIn } from 'class-validator';
+import { IsString, IsOptional, MaxLength, IsObject, IsIn, IsArray, ValidateNested, IsNumber, IsBoolean, Min, Max, Matches } from 'class-validator';
+import { Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateProfileDto {
@@ -69,17 +70,33 @@ export class UpdateProfileDto {
   coverImageUrl?: string;
 }
 
+class OperatingHourItemDto {
+  @IsNumber()
+  @Min(0)
+  @Max(6)
+  day!: number;
+
+  @IsString()
+  @Matches(/^\d{2}:\d{2}$/, { message: 'open must be in HH:MM format' })
+  open!: string;
+
+  @IsString()
+  @Matches(/^\d{2}:\d{2}$/, { message: 'close must be in HH:MM format' })
+  close!: string;
+
+  @IsBoolean()
+  isClosed!: boolean;
+}
+
 export class UpdateOperatingHoursDto {
   @ApiPropertyOptional({
     example: [{ day: 1, open: '09:00', close: '22:00', isClosed: false }],
   })
   @IsOptional()
-  hours?: Array<{
-    day: number;
-    open: string;
-    close: string;
-    isClosed: boolean;
-  }>;
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => OperatingHourItemDto)
+  hours?: OperatingHourItemDto[];
 }
 
 export class UpdateSocialLinksDto {

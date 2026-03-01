@@ -77,6 +77,14 @@ export class QrService {
     return updated;
   }
 
+  async getTenantSlug(tenantId: string): Promise<string> {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { slug: true },
+    });
+    return tenant?.slug || '';
+  }
+
   async remove(tenantId: string, id: string) {
     const qr = await this.findOne(tenantId, id);
     await this.prisma.qrCode.update({

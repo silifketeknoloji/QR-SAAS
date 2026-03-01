@@ -68,6 +68,14 @@ export class PublicMenuService {
     return profile;
   }
 
+  async getActiveSlugs(): Promise<string[]> {
+    const tenants = await this.prisma.tenant.findMany({
+      where: { status: 'active', deletedAt: null },
+      select: { slug: true },
+    });
+    return tenants.map((t) => t.slug);
+  }
+
   async getActiveTemplate(slug: string) {
     const tenantId = await this.resolveTenantId(slug);
     const cacheKey = CacheKeys.TEMPLATE_ACTIVE(tenantId);

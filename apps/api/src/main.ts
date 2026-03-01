@@ -1,3 +1,11 @@
+import * as dotenv from 'dotenv';
+import * as path from 'path';
+
+// Load .env from monorepo root (development only - production uses platform env vars)
+if (process.env.NODE_ENV !== 'production') {
+  dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
+}
+
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
@@ -13,8 +21,19 @@ async function bootstrap() {
 
   // Security
   app.use(helmet());
+  const allowedOrigins = [
+    process.env.APP_URL,
+    'http://127.0.0.1:3000',
+    'http://localhost:3000',
+  ].filter(Boolean) as string[];
   app.enableCors({
-    origin: process.env.APP_URL || 'http://localhost:3000',
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+      } else {
+        callback(new Error('Not allowed by CORS'));
+      }
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-Slug'],
@@ -47,7 +66,7 @@ async function bootstrap() {
   }
 
   const port = process.env.PORT || 4000;
-  await app.listen(port);
-  console.log(`API running on port ${port}`);
+  await app.listen(port, '0.0.0.0');
+  console.log(`API running on port ${port} (${process.env.NODE_ENV || 'development'})`);
 }
 bootstrap();

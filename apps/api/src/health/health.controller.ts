@@ -29,13 +29,18 @@ export class HealthController {
     }
 
     try {
-      await this.redis.getClient().ping();
-      checks.redis = 'ok';
+      const client = this.redis.getClient();
+      if (client) {
+        await client.ping();
+        checks.redis = 'ok';
+      } else {
+        checks.redis = 'disabled';
+      }
     } catch {
       checks.redis = 'error';
     }
 
-    const allOk = Object.values(checks).every((v) => v === 'ok');
+    const allOk = Object.values(checks).every((v) => v === 'ok' || v === 'disabled');
     return {
       status: allOk ? 'ok' : 'degraded',
       checks,

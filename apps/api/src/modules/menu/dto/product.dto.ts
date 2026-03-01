@@ -45,6 +45,11 @@ export class CreateProductDto {
   @IsString()
   thumbnailUrl?: string;
 
+  @ApiPropertyOptional({ example: 'https://youtube.com/watch?v=...' })
+  @IsOptional()
+  @IsString()
+  videoUrl?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()
@@ -113,6 +118,11 @@ export class UpdateProductDto {
   @IsOptional()
   @IsString()
   thumbnailUrl?: string;
+
+  @ApiPropertyOptional({ example: 'https://youtube.com/watch?v=...' })
+  @IsOptional()
+  @IsString()
+  videoUrl?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

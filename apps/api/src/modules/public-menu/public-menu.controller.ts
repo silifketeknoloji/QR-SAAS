@@ -9,6 +9,12 @@ export class PublicMenuController {
   constructor(private publicMenuService: PublicMenuService) {}
 
   @Public()
+  @Get('sitemap-slugs')
+  getSitemapSlugs() {
+    return this.publicMenuService.getActiveSlugs();
+  }
+
+  @Public()
   @Get(':slug/menu')
   getFullMenu(@Param('slug') slug: string) {
     return this.publicMenuService.getFullMenu(slug);

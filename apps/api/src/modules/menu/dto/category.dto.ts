@@ -1,4 +1,5 @@
-import { IsOptional, IsString, IsBoolean, IsNumber, IsObject } from 'class-validator';
+import { IsOptional, IsString, IsBoolean, IsNumber, IsObject, IsArray, ValidateNested, IsUUID } from 'class-validator';
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateCategoryDto {
@@ -54,7 +55,18 @@ export class UpdateCategoryDto {
   isVisible?: boolean;
 }
 
+class ReorderItemDto {
+  @IsUUID()
+  id!: string;
+
+  @IsNumber()
+  sortOrder!: number;
+}
+
 export class ReorderDto {
   @ApiProperty({ example: [{ id: 'uuid1', sortOrder: 0 }, { id: 'uuid2', sortOrder: 1 }] })
-  items!: Array<{ id: string; sortOrder: number }>;
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ReorderItemDto)
+  items!: ReorderItemDto[];
 }

@@ -30,8 +30,9 @@ export class QrTrackerController {
       return res.status(404).json({ message: 'QR kod bulunamadi' });
     }
 
-    // Redirect to public menu
-    const menuUrl = `${process.env.APP_URL || 'http://localhost:3000'}`;
+    // Redirect to public menu with tenant slug
+    const appUrl = process.env.APP_URL || 'http://localhost:3000';
+    const menuUrl = `${appUrl}/m/${result.tenantSlug}${tableNumber ? `?t=${tableNumber}` : ''}`;
     return res.redirect(302, menuUrl);
   }
 }

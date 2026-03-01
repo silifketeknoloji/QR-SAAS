@@ -10,8 +10,8 @@ function QrScanContent() {
 
   useEffect(() => {
     if (code) {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
-      fetch(`${apiUrl}/api/v1/track/${code}${tableNumber ? `?t=${tableNumber}` : ''}`, {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+      fetch(`${apiUrl}/track/${code}${tableNumber ? `?t=${tableNumber}` : ''}`, {
         method: 'GET',
         redirect: 'manual',
       }).catch(() => {});

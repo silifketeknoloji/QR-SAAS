@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiClient } from '@/lib/api-client';
+import { useToast } from '@qrmenu/ui';
 
 const steps = [
   { id: 1, title: 'Isletme Bilgileri', description: 'Isletmenizi tanitin' },
@@ -13,6 +14,7 @@ const steps = [
 
 export default function OnboardingPage() {
   const router = useRouter();
+  const { addToast } = useToast();
   const [currentStep, setCurrentStep] = useState(1);
   const [saving, setSaving] = useState(false);
 
@@ -41,9 +43,10 @@ export default function OnboardingPage() {
         phone: phone || undefined,
         address: address ? { street: address } : undefined,
       });
+      addToast({ type: 'success', title: 'Isletme bilgileri kaydedildi' });
       setCurrentStep(2);
     } catch (err: any) {
-      alert(err.message || 'Hata olustu');
+      addToast({ type: 'error', title: 'Hata', description: err.message || 'Isletme bilgileri kaydedilemedi' });
     } finally {
       setSaving(false);
     }
@@ -57,9 +60,10 @@ export default function OnboardingPage() {
         isVisible: true,
       });
       setCreatedCategoryId(cat.id);
+      addToast({ type: 'success', title: 'Kategori olusturuldu' });
       setCurrentStep(3);
     } catch (err: any) {
-      alert(err.message || 'Hata olustu');
+      addToast({ type: 'error', title: 'Hata', description: err.message || 'Kategori olusturulamadi' });
     } finally {
       setSaving(false);
     }
@@ -74,9 +78,10 @@ export default function OnboardingPage() {
         price: parseFloat(productPrice),
         isAvailable: true,
       });
+      addToast({ type: 'success', title: 'Urun eklendi' });
       setCurrentStep(4);
     } catch (err: any) {
-      alert(err.message || 'Hata olustu');
+      addToast({ type: 'error', title: 'Hata', description: err.message || 'Urun eklenemedi' });
     } finally {
       setSaving(false);
     }
@@ -88,9 +93,10 @@ export default function OnboardingPage() {
       await apiClient.post('/qr-codes', {
         label: qrLabel || 'Ana QR Kod',
       });
+      addToast({ type: 'success', title: 'QR kod olusturuldu!' });
       setQrCreated(true);
     } catch (err: any) {
-      alert(err.message || 'Hata olustu');
+      addToast({ type: 'error', title: 'Hata', description: err.message || 'QR kod olusturulamadi' });
     } finally {
       setSaving(false);
     }
