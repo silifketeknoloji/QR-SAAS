@@ -9,5 +9,6 @@ dist
 LICENSE
 .vscode
 .claude
-apps/web
+apps/web/src
+apps/web/public
 coverage
