@@ -36,6 +36,13 @@ export interface BusinessInfo {
   phone?: string;
   email?: string;
   website?: string;
+  address?: {
+    street?: string;
+    city?: string;
+    state?: string;
+    zip?: string;
+    country?: string;
+  } | string;
   operatingHours?: Array<{
     day: number;
     open: string;
