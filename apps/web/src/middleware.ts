@@ -26,7 +26,12 @@ function extractSubdomain(hostname: string): string | null {
     return null;
   }
 
-  // Production: handle *.qrmenu.com patterns
+  // Skip known platform domains (Vercel, Railway, etc.)
+  if (host.endsWith('.vercel.app') || host.endsWith('.railway.app')) {
+    return null;
+  }
+
+  // Production: handle *.yourdomain.com patterns (custom domains only)
   const parts = host.split('.');
   if (parts.length >= 3) {
     return parts[0] || null;
