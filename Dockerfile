@@ -31,6 +31,10 @@ COPY packages/ ./packages/
 # Generate Prisma client
 RUN pnpm --filter @qrmenu/db generate
 
+# Build workspace packages (runtime needs dist/)
+RUN pnpm --filter @qrmenu/utils build
+RUN pnpm --filter @qrmenu/shared-types build
+
 # Build API
 RUN pnpm --filter @qrmenu/api build
 
